@@ -90,5 +90,7 @@ gsettings set org.cinnamon.desktop.default-applications.terminal exec tilix
 #Добавить кнопку "Открыть терминал в текущей папке" в Nemo
 gsettings set org.nemo.preferences show-open-in-terminal-toolbar true
 
+dconf load /com/gexperts/Tilix/ < ../config/Tilix/tilix.conf
+
 
 
