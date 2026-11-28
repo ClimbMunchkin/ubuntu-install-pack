@@ -24,7 +24,6 @@ cat  << 'EOF'
 - pinta — простая графическая программа, аналог MS Paint  
 EOF
 
-
 # репа grub-customizer
 sudo add-apt-repository -y ppa:danielrichter2007/grub-customizer
 
@@ -33,9 +32,63 @@ sudo mkdir -p /usr/share/keyrings
 wget -qO- https://dl.google.com/linux/linux_signing_key.pub | sudo gpg --dearmor --yes -o /usr/share/keyrings/google-chrome.gpg
 echo "deb [arch=amd64 signed-by=/usr/share/keyrings/google-chrome.gpg] https://dl.google.com/linux/chrome/deb/ stable main" | sudo tee /etc/apt/sources.list.d/google-chrome.list
 
-
 sudo apt update
 sudo apt install -y google-chrome-stable gdebi synaptic mc nemo menulibre dconf-editor net-tools curl tilix \
 catfish gnome-tweaks chrome-gnome-shell grub-customizer timeshift qbittorrent vlc 
-
 sudo snap install pinta
+
+
+# --- Меняем Nautilus на Nemo
+
+OLD="org.gnome.Nautilus.desktop"
+TARGET="nemo.desktop"
+
+# Проверка установки Nemo
+if [[ ! -f /usr/share/applications/nemo.desktop ]]; then
+    echo "[FAIL] nemo.desktop не найден. Сначала установите Nemo."
+    exit 1
+fi
+echo "[OK] Nemo установлен"
+
+echo "Меняем Nautilus на Nemo в Избранных приложениях..."
+
+CURRENT=$(gsettings get org.gnome.shell favorite-apps)
+# Проверка, что Nautilus есть в списке
+if [[ "$CURRENT" != *"$OLD"* ]]; then
+    echo "[WARN] В favorite-apps нет $OLD — менять нечего"
+fi
+
+UPDATED=$(echo "$CURRENT" | sed "s/'$OLD'/'$TARGET'/g")
+gsettings set org.gnome.shell favorite-apps "$UPDATED"
+
+# Финальная проверка
+FINAL=$(gsettings get org.gnome.shell favorite-apps)
+if [[ "$FINAL" == *"$TARGET"* && "$FINAL" != *"$OLD"* ]]; then
+    echo "[OK] Заменено: $FINAL"
+else
+    echo "[FAIL] Итог: $FINAL"
+    exit 1
+fi
+
+
+# --- Установить nemo по умолчанию файловым менеджером
+
+MIME="inode/directory"
+xdg-mime default "$TARGET" "$MIME" application/x-gnome-saved-search
+
+# Проверить
+CURRENT=$(xdg-mime query default "$MIME")
+if [[ "$CURRENT" == "$TARGET" ]]; then
+    echo "[SUCCESS] Установлен Nemo файловым менеджером по умолчанию."
+else
+    echo "[FAIL] $MIME -> $CURRENT, ожидалось $TARGET"
+    exit 1
+fi
+
+# Ставим Tilix терминалом в Nemo
+gsettings set org.cinnamon.desktop.default-applications.terminal exec tilix
+#Добавить кнопку "Открыть терминал в текущей папке" в Nemo
+gsettings set org.nemo.preferences show-open-in-terminal-toolbar true
+
+
+
