@@ -12,6 +12,7 @@ cat  << 'EOF'
 - menulibre — редактор меню приложений и ярлыков.
 - dconf-editor — редактор низкоуровневых настроек GNOME.
 - net-tools — классические сетевые утилиты (`ifconfig`, `netstat` и др.).
+- curl — утилита командной строки и библиотека libcurl для передачи данных по сети с использованием URL
 - tilix — терминал с поддержкой тайлинга (разделения окна на панели).
 - catfish — простой инструмент поиска файлов.
 - gnome-tweaks — расширенные настройки GNOME (шрифты, темы, поведение окон).
@@ -20,6 +21,7 @@ cat  << 'EOF'
 - timeshift — создание снимков системы и откат к рабочему состоянию.
 - qbittorrent — лёгкий BitTorrent-клиент.
 - vlc — универсальный медиаплеер, воспроизводит почти любые форматы.
+- pinta — простая графическая программа, аналог MS Paint  
 EOF
 
 
@@ -33,7 +35,7 @@ echo "deb [arch=amd64 signed-by=/usr/share/keyrings/google-chrome.gpg] https://d
 
 
 sudo apt update
-sudo apt install -y google-chrome-stable gdebi synaptic mc nemo menulibre dconf-editor net-tools tilix \
+sudo apt install -y google-chrome-stable gdebi synaptic mc nemo menulibre dconf-editor net-tools curl tilix \
 catfish gnome-tweaks chrome-gnome-shell grub-customizer timeshift qbittorrent vlc 
 
-#sudo snap install pinta
+sudo snap install pinta
