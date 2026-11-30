@@ -51,6 +51,34 @@ need_root() {
         exit 1
     fi
 }
+
+ask_continue() {
+    if [[ ! -t 0 ]]; then
+        echo "${Y}Нет интерактивного терминала — по умолчанию отказ.${N}" >&2
+        return 1
+    fi
+
+    echo
+    echo "${R}╔════════════════════════════════════════════════════════════╗${N}"
+    echo "${R}║${N}  ${W}ВНИМАНИЕ!                                                 ${R}║${N}"
+    echo "${R}║${N}  Настройка изменяет конфигурацию системы:                  ${R}║${N}"
+    echo "${R}║${N}  sysctl, login.defs, службы, auditd, UFW, права файлов.    ${R}║${N}"
+    echo "${R}║${N}  ${Y}Это может нарушить работу системы или отдельных сервисов.${N} ${R}║${N}"
+    echo "${R}║${N}  ${Y}Убедитесь, что у вас есть резервная копия и доступ к     ${N} ${R}║${N}"
+    echo "${R}║${N}  ${Y}консоли (не только SSH).${N}                                  ${R}║${N}"
+    echo "${R}╚════════════════════════════════════════════════════════════╝${N}"
+    echo
+
+    local answer
+    read -r -n 1 -p "${W}Продолжать настройку системы? [y/N]: ${N}" answer
+    echo  
+    # По умолчанию (пустой ввод, Enter) — Нет
+    case "${answer,,}" in
+        y|yes|д|да) return 0 ;;
+        *)          return 1 ;;
+    esac
+}
+
 ensure_pkg() {
     local pkg="$1"
     if dpkg -s "$pkg" >/dev/null 2>&1; then
@@ -112,6 +140,13 @@ if command -v lynis >/dev/null 2>&1; then
     ok "lynis доступен: $(lynis show version 2>/dev/null | head -1)"
 else
     fail "lynis не найден в PATH"
+fi
+
+
+# ---------- Основная логика ----------
+if ! ask_continue; then
+    echo "${Y}Отменено пользователем. Выход.${N}"
+    exit 0
 fi
 
 
