@@ -1,0 +1,377 @@
+#!/usr/bin/env bash
+#
+# ============================================================
+#   УСТАНОВКА АУДИТА И ПОВЫШЕНИЕ УРОВНЯ ЗАЩИТЫ СИСТЕМЫ
+#   Lynis + hardening (sysctl, auditd, acct, права, баннер)
+# ============================================================
+set -uo pipefail
+
+# ---------- Цвета ----------
+if [[ -t 1 ]]; then
+    R=$'\e[31m'; G=$'\e[32m'; Y=$'\e[33m'; B=$'\e[34m'; C=$'\e[36m'
+    W=$'\e[1;37m'; D=$'\e[2m'; N=$'\e[0m'
+else
+    R=; G=; Y=; B=; C=; W=; D=; N=
+fi
+
+# ---------- Счётчики ----------
+OK=0; WARN=0; FAIL=0
+
+# ---------- Хелперы ----------
+hr()   { printf '%s\n' "${D}────────────────────────────────────────────────────────────${N}"; }
+title() {
+    local text="▪ $*"
+    local len=${#text}
+    local line
+    printf -v line '%*s' "$len" ''
+    line=${line// /─}
+    echo
+    echo "${W}${text}${N}"
+    echo "${D}${line}${N}"
+}
+step()   { echo "${C}▸${N} $*"; }
+ok()     { echo "  ${G}✔${N}  $*";   OK=$((OK+1)); }
+warn()   { echo "  ${Y}▲${N}  $*";  WARN=$((WARN+1)); }
+fail()   { echo "  ${R}✖${N}  $*";  FAIL=$((FAIL+1)); }
+skip()   { echo "  ${D}·${N}  $*"; }
+# Обёртка: выполнить команду и отреагировать
+run() {
+    local desc="$1"; shift
+    step "$desc"
+    if "$@" >/dev/null 2>&1; then
+        ok "$desc"
+    else
+        fail "$desc"
+    fi
+}
+
+need_root() {
+    if [[ $EUID -ne 0 ]]; then
+        echo "${R}Скрипт должен запускаться от root (sudo).${N}" >&2
+        exit 1
+    fi
+}
+ensure_pkg() {
+    local pkg="$1"
+    if dpkg -s "$pkg" >/dev/null 2>&1; then
+        skip "$pkg уже установлен"
+        return 0
+    fi
+    if apt-get -y install "$pkg" >/dev/null 2>&1; then
+        ok "$pkg установлен"
+        return 0
+    else
+        fail "Не удалось установить $pkg"
+        return 1
+    fi
+}
+
+
+# ---------- Старт ----------
+need_root
+
+clear 2>/dev/null || true
+echo
+echo "${G}┌──────────────────────────────────────────────────────────┐${N}"
+echo "${G}│${N}    ${W}УСТАНОВКА АУДИТА И ПОВЫШЕНИЕ УРОВНЯ ЗАЩИТЫ СИСТЕМЫ${N}    ${G}│${N}"
+echo "${G}└──────────────────────────────────────────────────────────┘${N}"
+echo "${D}   $(date '+%Y-%m-%d %H:%M:%S')  •  $(hostname)  •  $(lsb_release -ds 2>/dev/null || echo Linux)${N}"
+
+
+# ============================================================
+# 1. Lynis
+# ============================================================
+title "1. Установка Lynis 3.1.7"
+
+LYNIS_VER="3.1.7"
+TMPDIR_LYNIS="$(mktemp -d)"
+pushd "$TMPDIR_LYNIS" >/dev/null || exit 1
+
+step "Скачивание Lynis ${LYNIS_VER}..."
+if wget -qO - "https://downloads.cisofy.com/lynis/lynis-${LYNIS_VER}.tar.gz" | tar -xz; then
+    ok "Архив распакован"
+else
+    fail "Не удалось скачать/распаковать Lynis"
+    popd >/dev/null; exit 1
+fi
+
+step "Перемещение в /usr/local/lynis..."
+rm -rf /usr/local/lynis
+mv lynis /usr/local/lynis && ok "Скопировано" || fail "mv не удался"
+
+step "Создание символической ссылки /usr/local/bin/lynis..."
+ln -sf /usr/local/lynis/lynis /usr/local/bin/lynis && ok "Ссылка создана" || fail "ln не удался"
+
+step "Исправление владельца (root:root)..."
+chown -R root:root /usr/local/lynis && ok "Владелец установлен" || fail "chown не удался"
+
+popd >/dev/null || true
+rm -rf "$TMPDIR_LYNIS"
+
+if command -v lynis >/dev/null 2>&1; then
+    ok "lynis доступен: $(lynis show version 2>/dev/null | head -1)"
+else
+    fail "lynis не найден в PATH"
+fi
+
+
+# ============================================================
+# 2. Укрепление ядра и сети (sysctl)
+# ============================================================
+title "2. Укрепление ядра и сетевых параметров"
+
+SYSCTL_FILE="/etc/sysctl.d/99-hardening.conf"
+step "Запись $SYSCTL_FILE"
+tee "$SYSCTL_FILE" >/dev/null <<'EOF'
+# Скрыть адреса ядра
+kernel.kptr_restrict=2
+# Ограничить доступ к dmesg
+kernel.dmesg_restrict=1
+# Строгая проверка обратного пути
+net.ipv4.conf.all.rp_filter=1
+net.ipv4.conf.default.rp_filter=1
+# Отключить ICMP-редиректы
+net.ipv4.conf.all.accept_redirects=0
+net.ipv4.conf.default.accept_redirects=0
+# Игнорировать broadcast ICMP
+net.ipv4.icmp_echo_ignore_broadcasts=1
+# Запретить неавторизованный BPF
+kernel.unprivileged_bpf_disabled=1
+# Ограничить perf
+kernel.perf_event_paranoid=3
+# Защита FIFO (Lynis KRNL-6000)
+fs.protected_fifos=2
+EOF
+ok "Файл записан"
+
+step "Применение sysctl..."
+if sysctl --system >/dev/null 2>&1; then
+    ok "Параметры применены"
+else
+    fail "sysctl --system завершился с ошибкой"
+fi
+
+
+# ============================================================
+# 3. Пароли и umask
+# ============================================================
+title "3. Политика паролей и umask (/etc/login.defs)"
+
+cp -a /etc/login.defs "/etc/login.defs.bak.$(date +%s)"
+ok "Резервная копия /etc/login.defs создана"
+
+sed -i 's/^PASS_MAX_DAYS.*/PASS_MAX_DAYS   90/' /etc/login.defs && ok "PASS_MAX_DAYS=90"
+sed -i 's/^PASS_MIN_DAYS.*/PASS_MIN_DAYS   1/'  /etc/login.defs && ok "PASS_MIN_DAYS=1"
+sed -i 's/^PASS_WARN_AGE.*/PASS_WARN_AGE   7/'  /etc/login.defs && ok "PASS_WARN_AGE=7"
+sed -i 's/^UMASK.*/UMASK           027/'        /etc/login.defs && ok "UMASK=027"
+
+
+# ============================================================
+# 4. Отключение ненужных служб
+# ============================================================
+title "4. Отключение ненужных служб"
+
+for svc in avahi-daemon cups; do
+    if systemctl list-unit-files "${svc}.service" >/dev/null 2>&1; then
+        step "Отключение ${svc}..."
+        systemctl disable --now "$svc" >/dev/null 2>&1 && ok "$svc остановлен и отключён" || warn "$svc не удалось отключить"
+    else
+        skip "$svc не установлен"
+    fi
+done
+
+step "Удаление rsh-client и telnet..."
+apt-get -y remove rsh-client telnet >/dev/null 2>&1 && ok "Пакеты удалены" || warn "Не удалось удалить (возможно, не установлены)"
+
+
+# ============================================================
+# 5. Баннер
+# ============================================================
+title "5. Баннер /etc/issue.net"
+
+tee /etc/issue.net >/dev/null <<'EOF'
+***********************************************************
+*  ВНИМАНИЕ: Только для авторизованного использования.    *
+*  Вся активность регистрируется и отслеживается.         *
+*  Несанкционированный доступ строго запрещен.            *
+***********************************************************
+EOF
+ok "/etc/issue.net записан"
+
+if [[ -f /etc/ssh/sshd_config ]]; then
+    step "Настройка Banner в sshd_config..."
+    sed -i 's|^#*Banner.*|Banner /etc/issue.net|' /etc/ssh/sshd_config \
+        && ok "Banner установлен" || warn "sed не удался"
+    systemctl reload ssh 2>/dev/null && ok "sshd перезагружен" || warn "sshd не перезагружен (не запущен?)"
+else
+    skip "openssh-server не установлен — пропускаем настройку SSH"
+fi
+
+step "Блокировка установки openssh-server (apt-mark hold)..."
+apt-mark hold openssh-server >/dev/null 2>&1 && ok "Пакет заморожен" || warn "apt-mark hold не удался"
+
+
+# ============================================================
+# 6. Обновление системы
+# ============================================================
+title "6. Обновление системы"
+
+step "apt update..."
+apt-get update >/dev/null 2>&1 && ok "Индексы обновлены" || fail "apt update"
+
+step "apt upgrade..."
+DEBIAN_FRONTEND=noninteractive apt-get -y upgrade >/dev/null 2>&1 && ok "Пакеты обновлены" || warn "apt upgrade с предупреждениями"
+
+
+
+# ============================================================
+# 7. auditd + sysstat
+# ============================================================
+title "7. Аудит и мониторинг (auditd, sysstat)"
+
+step "Установка auditd, audispd-plugins, sysstat..."
+FAILED_PKGS=0
+for pkg in auditd audispd-plugins sysstat; do
+    ensure_pkg "$pkg" || FAILED_PKGS=$((FAILED_PKGS+1))
+done
+
+if (( FAILED_PKGS == 0 )); then
+    ok "Все пакеты на месте"
+else
+    fail "Не установлено пакетов: $FAILED_PKGS"
+fi
+
+systemctl enable --now auditd >/dev/null 2>&1 && ok "auditd включён" || fail "auditd не запущен"
+systemctl enable --now sysstat >/dev/null 2>&1 && ok "sysstat включён" || fail "sysstat не запущен"
+
+RULES_SRC="/usr/share/doc/auditd/examples/rules"
+RULES_DST="/etc/audit/rules.d"
+for rule in 10-base-config.rules 30-stig.rules 99-finalize.rules; do
+    if [[ -f "$RULES_SRC/$rule" ]]; then
+        cp "$RULES_SRC/$rule" "$RULES_DST/" && ok "Правило $rule скопировано" || fail "Не удалось скопировать $rule"
+    else
+        warn "Пример $rule не найден"
+    fi
+done
+
+step "Загрузка правил (augenrules --load)..."
+augenrules --load >/dev/null 2>&1 && ok "Правила загружены" || fail "augenrules завершился с ошибкой"
+
+COUNT=$(auditctl -l 2>/dev/null | grep -c '^-' || true)
+if [[ "$COUNT" -gt 0 ]]; then
+    ok "Активных правил: $COUNT"
+else
+    warn "Правила не обнаружены (auditctl -l пуст)"
+fi
+
+systemctl enable auditd >/dev/null 2>&1 && ok "auditd в автозагрузке"
+
+
+# ============================================================
+# 8. Очистка старых пакетов  в состоянии rc
+# ============================================================
+title "8. Очистка пакетов в состоянии rc"
+
+RC=$(dpkg --list 2>/dev/null | awk '/^rc/{print $2}')
+if [[ -n "$RC" ]]; then
+    echo "${D}   Найдено:${N} $(echo "$RC" | wc -w) пакет(ов)"
+    # shellcheck disable=SC2086
+    apt-get -y purge $RC >/dev/null 2>&1 && ok "Пакеты очищены" || warn "Часть пакетов не удалось очистить"
+else
+    skip "Пакетов в состоянии rc нет"
+fi
+
+
+# ============================================================
+# 9. sysstat и acct
+# ============================================================
+title "9. sysstat и учёт процессов (acct)"
+
+sed -i 's/ENABLED="false"/ENABLED="true"/' /etc/default/sysstat 2>/dev/null \
+    && ok "sysstat ENABLED=true" || warn "Не удалось изменить /etc/default/sysstat"
+systemctl restart sysstat >/dev/null 2>&1 && ok "sysstat перезапущен" || fail "sysstat не перезапущен"
+
+step "Установка acct..."
+if ensure_pkg acct; then
+    systemctl enable --now acct >/dev/null 2>&1 && ok "acct включён" || warn "acct не запущен"
+else
+    fail "acct не установлен — служба не настроена"
+fi
+
+# ============================================================
+# 10. Права на файлы
+# ============================================================
+title "10. Ограничение прав на файлы"
+
+chmod 750 /etc/sudoers.d 2>/dev/null && ok "/etc/sudoers.d → 750" || warn "/etc/sudoers.d"
+chmod 640 /etc/cups/cupsd.conf 2>/dev/null && ok "/etc/cups/cupsd.conf → 640" || skip "cupsd.conf отсутствует"
+for d in /etc/cron.d /etc/cron.daily /etc/cron.hourly /etc/cron.weekly /etc/cron.monthly; do
+    chmod 700 "$d" 2>/dev/null && ok "$d → 700" || warn "$d"
+done
+chmod 600 /etc/crontab 2>/dev/null && ok "/etc/crontab → 600" || warn "/etc/crontab"
+
+
+# ============================================================
+# 11. Настройка межсетевого экрана (ufw)
+# ============================================================
+title "X. Настройка межсетевого экрана UFW"
+
+step "Установка ufw..."
+ensure_pkg ufw
+
+# Критически важно: сначала разрешить SSH, затем включать
+#SSH_PORT=$(sshd -T 2>/dev/null | awk '/^port /{print $2; exit}')
+#SSH_PORT=${SSH_PORT:-22}
+
+#step "Разрешение SSH-порта ${SSH_PORT}/tcp (во избежание блокировки соединения)..."
+#if ufw allow "${SSH_PORT}/tcp" >/dev/null 2>&1; then
+#    ok "SSH-порт ${SSH_PORT} разрешён"
+#else
+#    warn "Не удалось добавить правило SSH, проверьте вручную"
+#fi
+
+step "Настройка политики по умолчанию (deny incoming / allow outgoing)..."
+ufw default deny incoming >/dev/null 2>&1 && ok "Входящие по умолчанию запрещены" || warn "Настройка deny incoming не удалась"
+ufw default allow outgoing >/dev/null 2>&1 && ok "Исходящие по умолчанию разрешены" || warn "Настройка allow outgoing не удалась"
+
+step "Включение ufw (неинтерактивный режим)..."
+if ufw --force enable >/dev/null 2>&1; then
+    ok "ufw включён и добавлен в автозагрузку"
+else
+    fail "Не удалось включить ufw"
+fi
+
+if LC_ALL=C ufw status 2>/dev/null | grep -q '^Status: active'; then
+    ok "ufw активен"
+    echo "${D}   Текущие правила:${N}"
+    ufw status numbered | sed 's/^/   /'
+else
+    fail "ufw не активен"
+fi
+
+
+# ============================================================
+# 12. Итоги
+# ============================================================
+title "11. Итоговый отчёт"
+
+echo
+echo "  ${G}✓ Успешно:${N}   $OK"
+echo "  ${Y}! Предупр.:${N} $WARN"
+echo "  ${R}✗ Ошибок:${N}   $FAIL"
+echo
+hr
+
+if command -v lynis >/dev/null 2>&1; then
+    echo "${C}Запуск Lynis для проверки...${N}"
+    echo "${D}   (это может занять несколько минут)${N}"
+    echo
+    lynis audit system
+else
+    echo "${Y}Lynis не установлен — проверка пропущена.${N}"
+fi
+
+echo
+echo "${G}════════════════════════════════════════════════════════════${N}"
+echo "${G}   ГОТОВО.${N}"
+echo "${G}════════════════════════════════════════════════════════════${N}"

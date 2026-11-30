@@ -36,8 +36,10 @@ progs=$(zenity --width=800 --height=500 --list  --text "НАСТРОЙКА UBUNT
 			   TRUE '3.4-rkhunter' 'Антивирусник rkHunter GUI'\
 			   FALSE '3.5-codec' 'Установка кодеков для воспроизведения мультимедиа'\
 			   FALSE '3.6-office' 'Установка офисных программ'\
-			   FALSE '4-zen-kernel' 'Установка игрового Zen-ядра на Ubuntu'\
-			   FALSE '5-nvidia-driver' 'Установка драйвера видеокарты nvidia GeForce GTX 1650'\
+			   FALSE '4-audit' 'Установка аудита и повышение уровня защиты системы'\
+			   FALSE '5-zen-kernel' 'Установка игрового Zen-ядра на Ubuntu'\
+			   FALSE '6-nvidia-driver' 'Установка драйвера видеокарты nvidia GeForce GTX 1650'\
+
 			   )
 cd install-pack
 
@@ -48,8 +50,6 @@ echo "ЧИСЛО УСТАНАВЛИВАЕМЫХ КОМПОНЕНТ: $count"
 
 for prog in $progs; do
 	echo "Установка $prog ..."
-
-	
 	echo "===================================================================================================="
 	./$prog 
  
