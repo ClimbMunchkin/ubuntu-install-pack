@@ -21,6 +21,7 @@ cat  << 'EOF'
 - timeshift — создание снимков системы и откат к рабочему состоянию.
 - qbittorrent — лёгкий BitTorrent-клиент.
 - vlc — универсальный медиаплеер, воспроизводит почти любые форматы.
+- git - система контроля версий
 - pinta — простая графическая программа, аналог MS Paint  
 EOF
 
@@ -33,7 +34,7 @@ wget -qO- https://dl.google.com/linux/linux_signing_key.pub | sudo gpg --dearmor
 echo "deb [arch=amd64 signed-by=/usr/share/keyrings/google-chrome.gpg] https://dl.google.com/linux/chrome/deb/ stable main" | sudo tee /etc/apt/sources.list.d/google-chrome.list
 
 sudo apt update
-sudo apt install -y google-chrome-stable gdebi synaptic mc nemo menulibre dconf-editor net-tools curl tilix \
+sudo apt install -y google-chrome-stable gdebi git synaptic mc nemo menulibre dconf-editor net-tools curl tilix \
 catfish gnome-tweaks chrome-gnome-shell grub-customizer timeshift qbittorrent vlc 
 sudo snap install pinta
 

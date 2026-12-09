@@ -62,9 +62,9 @@ QT приложения не будут отличаться от системн
 Скопируйте установочный скрипт в буфер и запустите его  в командной строке
 
 ```bash
-sudo apt update && sudo apt install -y git && cd ~ &&
-git clone https://github.com/ClimbMunchkin/ubuntu-install-pack.git ubuntu-install-pack &&
-bash ~/ubuntu-install-pack/ubuntu-install-pack.sh
+
+tag=$(curl -fsSL https://api.github.com/repos/ClimbMunchkin/ubuntu-install-pack/releases/latest | jq -r .tag_name) &&  ver=${tag#v} && tmp=$(mktemp) && wget -O "$tmp" "https://github.com/ClimbMunchkin/ubuntu-install-pack/archive/refs/tags/${tag}.zip" && unzip -q "$tmp" -d ~ && rm "$tmp" &&
+bash ~/"ubuntu-install-pack-${ver}/ubuntu-install-pack.sh"
 ```
 
 Выберите необходимые вам пункты для установки. После установки перезагрузите компьютер.
