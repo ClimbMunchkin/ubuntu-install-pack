@@ -88,9 +88,14 @@ fi
 
 # Ставим Tilix терминалом в Nemo
 gsettings set org.cinnamon.desktop.default-applications.terminal exec tilix
-#Добавить кнопку "Открыть терминал в текущей папке" в Nemo
+
+# для выполнения команды в tilix используется флаг -e  - устанавливаем его 
+gsettings set org.cinnamon.desktop.default-applications.terminal exec-arg '-e'
+
+# Добавить кнопку "Открыть терминал в текущей папке" в Nemo
 gsettings set org.nemo.preferences show-open-in-terminal-toolbar true
 
+#Устанавливаем свой стиль в Tilix
 dconf load /com/gexperts/Tilix/ < ../config/Tilix/tilix.conf
 
 
