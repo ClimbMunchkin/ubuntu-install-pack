@@ -1,7 +1,11 @@
 #!/bin/bash
 #Меняем владельца текущей папки с подпапками
 
-cd ~/ubuntu-install-pack
+
+# Определяем тэг и версию последнего релиза
+tag=$(curl -fsSL https://api.github.com/repos/ClimbMunchkin/ubuntu-install-pack/releases/latest | jq -r .tag_name) && ver=${tag#v}
+
+cd ~/"ubuntu-install-pack-${ver}"
 
 password=$(zenity --forms \
 	--title="НАСТРОЙКА UBUNTU" \
